@@ -1,0 +1,307 @@
+// Foodics POS — Prisma Schema
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ───────────────────────────────────────────────────────────────────
+
+enum UserRole {
+  OWNER
+  MANAGER
+  CASHIER
+  KITCHEN
+}
+
+enum OrderType {
+  DINE_IN
+  TAKEAWAY
+  DELIVERY
+}
+
+enum OrderStatus {
+  PENDING
+  IN_PROGRESS
+  READY
+  COMPLETED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  ONLINE
+}
+
+enum TableStatus {
+  AVAILABLE
+  OCCUPIED
+  RESERVED
+}
+
+enum IngredientUnit {
+  KG
+  LITRE
+  PIECE
+  GRAM
+  ML
+}
+
+enum StockMovementType {
+  IN
+  OUT
+  ADJUSTMENT
+}
+
+// ─── Business & Branch ────────────────────────────────────────────────────────
+
+model Business {
+  id        String   @id @default(cuid())
+  name      String
+  logo      String?
+  currency  String   @default("SAR")
+  taxRate   Float    @default(15)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  branches Branch[]
+  users    User[]
+}
+
+model Branch {
+  id         String   @id @default(cuid())
+  businessId String
+  name       String
+  address    String   @default("")
+  phone      String   @default("")
+  timezone   String   @default("Asia/Riyadh")
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  business       Business       @relation(fields: [businessId], references: [id])
+  users          User[]
+  orders         Order[]
+  tableSections  TableSection[]
+}
+
+// ─── Users ───────────────────────────────────────────────────────────────────
+
+model User {
+  id           String    @id @default(cuid())
+  businessId   String
+  branchId     String?
+  name         String
+  email        String    @unique
+  passwordHash String
+  role         UserRole  @default(CASHIER)
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  business     Business  @relation(fields: [businessId], references: [id])
+  branch       Branch?   @relation(fields: [branchId], references: [id])
+  orders       Order[]   @relation("CreatedByUser")
+  shifts       Shift[]
+}
+
+model Shift {
+  id        String    @id @default(cuid())
+  userId    String
+  clockIn   DateTime  @default(now())
+  clockOut  DateTime?
+  createdAt DateTime  @default(now())
+
+  user      User      @relation(fields: [userId], references: [id])
+}
+
+// ─── Menu ────────────────────────────────────────────────────────────────────
+
+model Category {
+  id        String    @id @default(cuid())
+  name      String
+  image     String?
+  sortOrder Int       @default(0)
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  products  Product[]
+}
+
+model ModifierGroup {
+  id        String     @id @default(cuid())
+  name      String
+  minSelect Int        @default(0)
+  maxSelect Int        @default(1)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  modifiers         Modifier[]
+  productModifiers  ProductModifierGroup[]
+}
+
+model Modifier {
+  id         String        @id @default(cuid())
+  groupId    String
+  name       String
+  priceDelta Float         @default(0)
+  createdAt  DateTime      @default(now())
+
+  group              ModifierGroup       @relation(fields: [groupId], references: [id])
+  orderItemModifiers OrderItemModifier[]
+}
+
+model Product {
+  id         String    @id @default(cuid())
+  categoryId String
+  name       String
+  sku        String?   @unique
+  price      Float
+  cost       Float     @default(0)
+  image      String?
+  isActive   Boolean   @default(true)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  category        Category               @relation(fields: [categoryId], references: [id])
+  modifierGroups  ProductModifierGroup[]
+  orderItems      OrderItem[]
+  recipes         Recipe[]
+}
+
+model ProductModifierGroup {
+  productId       String
+  modifierGroupId String
+
+  product       Product       @relation(fields: [productId], references: [id])
+  modifierGroup ModifierGroup @relation(fields: [modifierGroupId], references: [id])
+
+  @@id([productId, modifierGroupId])
+}
+
+// ─── Tables ──────────────────────────────────────────────────────────────────
+
+model TableSection {
+  id       String  @id @default(cuid())
+  branchId String
+  name     String
+
+  branch Branch  @relation(fields: [branchId], references: [id])
+  tables Table[]
+}
+
+model Table {
+  id             String      @id @default(cuid())
+  sectionId      String
+  name           String
+  capacity       Int         @default(4)
+  status         TableStatus @default(AVAILABLE)
+  currentOrderId String?     @unique
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  section TableSection @relation(fields: [sectionId], references: [id])
+  orders  Order[]
+}
+
+// ─── Orders ──────────────────────────────────────────────────────────────────
+
+model Order {
+  id          String      @id @default(cuid())
+  branchId    String
+  tableId     String?
+  type        OrderType   @default(TAKEAWAY)
+  status      OrderStatus @default(PENDING)
+  subtotal    Float       @default(0)
+  tax         Float       @default(0)
+  discount    Float       @default(0)
+  total       Float       @default(0)
+  createdById String
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  branch      Branch      @relation(fields: [branchId], references: [id])
+  table       Table?      @relation(fields: [tableId], references: [id])
+  createdBy   User        @relation("CreatedByUser", fields: [createdById], references: [id])
+  items       OrderItem[]
+  payment     Payment?
+}
+
+model OrderItem {
+  id        String  @id @default(cuid())
+  orderId   String
+  productId String
+  quantity  Int
+  unitPrice Float
+  notes     String?
+
+  order     Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product   Product             @relation(fields: [productId], references: [id])
+  modifiers OrderItemModifier[]
+}
+
+model OrderItemModifier {
+  id          String @id @default(cuid())
+  orderItemId String
+  modifierId  String
+  price       Float
+
+  orderItem OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  modifier  Modifier  @relation(fields: [modifierId], references: [id])
+}
+
+// ─── Payments ────────────────────────────────────────────────────────────────
+
+model Payment {
+  id        String        @id @default(cuid())
+  orderId   String        @unique
+  method    PaymentMethod
+  amount    Float
+  changeDue Float         @default(0)
+  paidAt    DateTime      @default(now())
+
+  order     Order         @relation(fields: [orderId], references: [id])
+}
+
+// ─── Inventory ───────────────────────────────────────────────────────────────
+
+model Ingredient {
+  id              String         @id @default(cuid())
+  name            String
+  unit            IngredientUnit
+  currentStock    Float          @default(0)
+  lowStockAlert   Float          @default(0)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  recipes         Recipe[]
+  stockMovements  StockMovement[]
+}
+
+model Recipe {
+  id           String @id @default(cuid())
+  productId    String
+  ingredientId String
+  quantityUsed Float
+
+  product    Product    @relation(fields: [productId], references: [id])
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id])
+
+  @@unique([productId, ingredientId])
+}
+
+model StockMovement {
+  id           String            @id @default(cuid())
+  ingredientId String
+  type         StockMovementType
+  quantity     Float
+  note         String?
+  createdAt    DateTime          @default(now())
+
+  ingredient   Ingredient        @relation(fields: [ingredientId], references: [id])
+}
